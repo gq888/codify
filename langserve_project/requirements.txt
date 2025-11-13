@@ -1,0 +1,36 @@
+# LangChain 核心库
+langchain>=0.1.0
+langchain-core>=0.1.0
+langchain-community>=0.0.10
+langchain-openai>=0.0.5
+
+# LangServe 服务库
+langserve>=0.0.50
+
+# FastAPI 和 Uvicorn 用于 Web 服务
+fastapi>=0.104.0
+uvicorn>=0.24.0
+
+# 环境变量管理
+python-dotenv>=1.0.0
+
+# HTTP 请求处理
+httpx>=0.25.0
+
+# 数据验证
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# OpenAI 支持
+openai>=1.0.0
+
+# 日志和调试
+loguru>=0.7.0
+
+# LangServe 依赖
+sse-starlette>=3.0.0
+
+# 开发依赖（可选）
+# pytest>=7.0.0
+# black>=23.0.0
+# flake8>=6.0.0
