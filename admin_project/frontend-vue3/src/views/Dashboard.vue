@@ -4,6 +4,24 @@
     <header class="header">
       <div class="header-left">
         <h1>后台管理系统</h1>
+        <nav class="nav-menu">
+          <el-button 
+            type="primary" 
+            size="small" 
+            @click="$router.push('/')"
+            :class="{ active: $route.path === '/' }"
+          >
+            控制台
+          </el-button>
+          <el-button 
+            type="primary" 
+            size="small" 
+            @click="$router.push('/users')"
+            :class="{ active: $route.path === '/users' }"
+          >
+            用户管理
+          </el-button>
+        </nav>
       </div>
       <div class="header-right">
         <span class="username">{{ authStore.username }}</span>
@@ -143,10 +161,27 @@ onMounted(() => {
   border-bottom: 1px solid #e0e0e0;
 }
 
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
 .header-left h1 {
   color: #333;
   font-size: 20px;
   font-weight: 600;
+  margin: 0;
+}
+
+.nav-menu {
+  display: flex;
+  gap: 10px;
+}
+
+.nav-menu .el-button.active {
+  background-color: #409eff;
+  border-color: #409eff;
 }
 
 .header-right {

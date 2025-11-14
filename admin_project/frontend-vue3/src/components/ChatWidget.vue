@@ -77,7 +77,7 @@
 </template>
 
 <script setup>
-import { ref, nextTick, watch } from 'vue'
+import { ref, nextTick, watch, onMounted } from 'vue'
 import { useChatStore } from '@/store/chat'
 import { ElMessage } from 'element-plus'
 import { Minus, Close } from '@element-plus/icons-vue'
