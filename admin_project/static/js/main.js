@@ -50,6 +50,9 @@ function bindEvents() {
             sendMessage();
         }
     });
+    
+    // 添加滚动快捷键
+    addScrollShortcuts();
 }
 
 function logout() {
@@ -142,14 +145,40 @@ function addMessage(content, sender) {
     messageDiv.appendChild(contentDiv);
     messagesContainer.appendChild(messageDiv);
     
-    // 滚动到底部
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    // 平滑滚动到底部
+    scrollToBottom(messagesContainer);
     
     // 如果聊天窗口最小化且有新消息，显示通知
     if (isChatMinimized && sender === 'agent') {
         hasNewMessage = true;
         document.getElementById('notificationDot').style.display = 'block';
     }
+}
+
+function scrollToBottom(container) {
+    // 使用平滑滚动动画
+    container.scrollTo({
+        top: container.scrollHeight,
+        behavior: 'smooth'
+    });
+}
+
+// 添加键盘快捷键支持滚动
+function addScrollShortcuts() {
+    const messagesContainer = document.getElementById('chatMessages');
+    
+    // 监听键盘事件
+    document.addEventListener('keydown', function(e) {
+        if (e.ctrlKey && e.key === 'Home') {
+            // Ctrl + Home 滚动到顶部
+            e.preventDefault();
+            messagesContainer.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (e.ctrlKey && e.key === 'End') {
+            // Ctrl + End 滚动到底部
+            e.preventDefault();
+            scrollToBottom(messagesContainer);
+        }
+    });
 }
 
 async function checkAgentHealth() {
