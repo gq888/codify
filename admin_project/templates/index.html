@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>后台管理系统</title>
+    <link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- 顶部导航栏 -->
+        <header class="header">
+            <div class="header-left">
+                <h1>后台管理系统</h1>
+            </div>
+            <div class="header-right">
+                <span class="username" id="username"></span>
+                <button class="logout-btn" id="logoutBtn">退出登录</button>
+            </div>
+        </header>
+
+        <!-- 主要内容区域 -->
+        <main class="main-content">
+            <div class="content-area">
+                <h2>欢迎使用后台管理系统</h2>
+                <p>您已成功登录系统。请使用右侧的智能体对话窗口与AI助手进行交流。</p>
+                
+                <div class="dashboard">
+                    <div class="dashboard-card">
+                        <h3>系统状态</h3>
+                        <p>智能体服务: <span id="agentStatus" class="status-unknown">检测中...</span></p>
+                    </div>
+                    <div class="dashboard-card">
+                        <h3>用户信息</h3>
+                        <p>当前用户: <span id="currentUser"></span></p>
+                        <p>登录时间: <span id="loginTime"></span></p>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 智能体对话窗口 -->
+        <div class="chat-widget" id="chatWidget">
+            <div class="chat-header">
+                <h3>AI助手</h3>
+                <div class="chat-controls">
+                    <button class="minimize-btn" id="minimizeBtn">−</button>
+                    <button class="close-btn" id="closeBtn">×</button>
+                </div>
+            </div>
+            <div class="chat-body">
+                <div class="chat-messages" id="chatMessages">
+                    <div class="message system-message">
+                        <div class="message-content">您好！我是AI助手，有什么可以帮助您的吗？</div>
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <div class="input-container">
+                        <input type="text" id="chatInput" placeholder="输入消息..." maxlength="500">
+                        <button id="sendBtn" class="send-btn">发送</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 最小化状态按钮 -->
+        <div class="chat-minimized" id="chatMinimized" style="display: none;">
+            <button id="restoreBtn" class="restore-btn">
+                <span class="notification-dot" id="notificationDot" style="display: none;"></span>
+                AI助手
+            </button>
+        </div>
+    </div>
+
+    <link rel="stylesheet" href="/static/css/additional.css">
+    <script src="/static/js/main.js"></script>
+</body>
+</html>
