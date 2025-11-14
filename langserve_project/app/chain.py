@@ -43,9 +43,12 @@ class LangChainApp:
             "你是一个智能助手。请根据用户的问题提供有帮助的回答。\n\n用户问题：{input}\n\n请提供详细且准确的回答："
         )
         
-        # 创建处理链 - 正确处理字符串输入
+        # 创建处理链 - 直接处理字符串输入
+        def process_input(text: str) -> dict:
+            return {"input": text}
+        
         chain = (
-            RunnablePassthrough(lambda x: {"input": x})
+            process_input
             | prompt
             | self.llm
             | StrOutputParser()
