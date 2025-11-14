@@ -1,24 +1,39 @@
-import { createRouter, createWebHistory } from 'vue-router'
-import { useAuthStore } from '@/store/auth'
+import { createRouter, createWebHashHistory } from 'vue-router'
+import Login from '@/views/Login.vue'
+import Dashboard from '@/views/Dashboard.vue'
 
 const routes = [
   {
     path: '/login',
     name: 'Login',
-    component: () => import('@/views/Login.vue'),
+    component: Login,
     meta: { requiresAuth: false }
   },
   {
     path: '/',
     name: 'Dashboard',
-    component: () => import('@/views/Dashboard.vue'),
+    component: Dashboard,
     meta: { requiresAuth: true }
   }
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHashHistory(),
   routes
+})
+
+// 路由守卫 - 简化版本，避免初始化问题
+router.beforeEach((to, from, next) => {
+  // 简单的路由守卫逻辑，避免初始化时的复杂依赖
+  const token = localStorage.getItem('access_token')
+  
+  if (to.meta.requiresAuth && !token) {
+    next('/login')
+  } else if (to.path === '/login' && token) {
+    next('/')
+  } else {
+    next()
+  }
 })
 
 export default router

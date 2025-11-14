@@ -19,17 +19,6 @@ app.use(createPinia())
 app.use(router)
 app.use(ElementPlus)
 
-// 路由守卫
-router.beforeEach((to, from, next) => {
-  const authStore = useAuthStore()
-  
-  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    next('/login')
-  } else if (to.path === '/login' && authStore.isAuthenticated) {
-    next('/')
-  } else {
-    next()
-  }
-})
+// 路由守卫已移至router/index.js中统一管理
 
 app.mount('#app')
