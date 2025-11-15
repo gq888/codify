@@ -7,11 +7,13 @@ from .config import ACCESS_TOKEN_EXPIRE_MINUTES
 from .agent_client import AgentService
 from .user_manager import user_manager
 from .database import db_manager
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
+import logging
 
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 agent_service = AgentService()
+logger = logging.getLogger(__name__)
 
 # 移除get_user函数，直接使用user_manager
 
@@ -74,6 +76,46 @@ async def login_endpoint(login_request: LoginRequest):
 async def register_user(user_create: UserCreate):
     """用户注册接口"""
     try:
+        # 数据验证
+        if not user_create.username or len(user_create.username) < 3:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="用户名长度至少为3个字符"
+            )
+        
+        if not user_create.email or '@' not in user_create.email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="邮箱格式不正确"
+            )
+        
+        if not user_create.password or len(user_create.password) < 6:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="密码长度至少为6个字符"
+            )
+        
+        if user_create.role not in ["admin", "user"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="用户角色必须是 'admin' 或 'user'"
+            )
+        
+        # 检查用户名和邮箱是否已存在
+        existing_user = user_manager.get_user_by_username(user_create.username)
+        if existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="用户名已存在"
+            )
+        
+        existing_email = user_manager.get_user_by_email(user_create.email)
+        if existing_email:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="邮箱已存在"
+            )
+        
         # 创建新用户
         user = user_manager.create_user(
             username=user_create.username,
@@ -84,14 +126,18 @@ async def register_user(user_create: UserCreate):
         )
         
         # 转换为用户响应模型
+        logger.info(f"用户注册成功: {user_create.username} (ID: {user['id']})")
         return UserResponse(**user)
         
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
     except Exception as e:
+        logger.error(f"用户注册失败: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="用户注册失败"
@@ -102,9 +148,14 @@ async def read_users_me(current_user: dict = Depends(get_current_user)):
     """获取当前用户信息"""
     return UserResponse(**current_user)
 
-@router.get("/users", response_model=List[UserResponse])
-async def get_users(skip: int = 0, limit: int = 100, current_user: dict = Depends(get_current_user)):
-    """获取用户列表（管理员功能）"""
+@router.get("/users", response_model=Dict[str, Any])
+async def get_users(
+    skip: int = 0, 
+    limit: int = 100, 
+    search: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """获取用户列表（管理员功能）- 支持搜索和分页"""
     # 检查权限
     if current_user["role"] != "admin":
         raise HTTPException(
@@ -112,8 +163,66 @@ async def get_users(skip: int = 0, limit: int = 100, current_user: dict = Depend
             detail="权限不足"
         )
     
-    users = user_manager.get_all_users(limit=limit, offset=skip)
-    return [UserResponse(**user) for user in users]
+    try:
+        # 如果有搜索条件，使用搜索功能
+        if search and search.strip():
+            users = user_manager.search_users(search, limit=limit, offset=skip)
+            total = user_manager.get_search_users_count(search)  # 搜索结果总数
+        else:
+            # 获取所有用户（分页）
+            users = user_manager.get_all_users(limit=limit, offset=skip)
+            total = user_manager.get_users_count()
+        
+        # 转换为响应模型
+        user_responses = [UserResponse(**user) for user in users]
+        
+        return {
+            "users": user_responses,
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+            "search": search
+        }
+        
+    except Exception as e:
+        logger.error(f"获取用户列表失败: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="获取用户列表失败"
+        )
+
+@router.get("/users/stats")
+async def get_user_stats(current_user: dict = Depends(get_current_user)):
+    """获取用户统计信息（管理员功能）"""
+    # 检查权限
+    if current_user["role"] != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="权限不足"
+        )
+    
+    try:
+        total_users = user_manager.get_users_count()
+        active_users = user_manager.get_active_users_count()
+        disabled_users = user_manager.get_disabled_users_count()
+        admin_users = user_manager.get_admin_users_count()
+        regular_users = total_users - admin_users
+        
+        return {
+            "total_users": total_users,
+            "active_users": active_users,
+            "disabled_users": disabled_users,
+            "admin_users": admin_users,
+            "regular_users": regular_users,
+            "message": "用户统计信息获取成功"
+        }
+        
+    except Exception as e:
+        logger.error(f"获取用户统计失败: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"获取用户统计失败: {str(e)}"
+        )
 
 @router.get("/users/{user_id}", response_model=UserResponse)
 async def get_user_by_id(user_id: int, current_user: dict = Depends(get_current_user)):
@@ -152,8 +261,45 @@ async def update_user(user_id: int, user_update: UserUpdate, current_user: dict 
             detail="用户不存在"
         )
     
+    # 数据验证
+    update_data = user_update.dict(exclude_unset=True)
+    
+    if 'username' in update_data:
+        if not update_data['username'] or len(update_data['username']) < 3:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="用户名长度至少为3个字符"
+            )
+        # 检查用户名是否与其他用户冲突
+        conflict_user = user_manager.get_user_by_username(update_data['username'])
+        if conflict_user and conflict_user['id'] != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="用户名已存在"
+            )
+    
+    if 'email' in update_data:
+        if not update_data['email'] or '@' not in update_data['email']:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="邮箱格式不正确"
+            )
+        # 检查邮箱是否与其他用户冲突
+        conflict_email = user_manager.get_user_by_email(update_data['email'])
+        if conflict_email and conflict_email['id'] != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="邮箱已存在"
+            )
+    
+    if 'role' in update_data and update_data['role'] not in ["admin", "user"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户角色必须是 'admin' 或 'user'"
+        )
+    
     # 更新用户信息
-    success = user_manager.update_user(user_id, **user_update.dict(exclude_unset=True))
+    success = user_manager.update_user(user_id, **update_data)
     if not success:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -162,6 +308,7 @@ async def update_user(user_id: int, user_update: UserUpdate, current_user: dict 
     
     # 返回更新后的用户信息
     updated_user = user_manager.get_user_by_id(user_id)
+    logger.info(f"用户更新成功: {updated_user['username']} (ID: {user_id})")
     return UserResponse(**updated_user)
 
 @router.delete("/users/{user_id}")
@@ -189,6 +336,46 @@ async def delete_user(user_id: int, current_user: dict = Depends(get_current_use
         )
     
     return {"message": "用户删除成功"}
+
+@router.post("/users/batch-delete")
+async def batch_delete_users(user_ids: List[int], current_user: dict = Depends(get_current_user)):
+    """批量删除用户（管理员功能，软删除）"""
+    # 检查权限
+    if current_user["role"] != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="权限不足"
+        )
+    
+    if not user_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="请选择要删除的用户"
+        )
+    
+    # 不能删除自己
+    if current_user["id"] in user_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="不能删除当前登录用户"
+        )
+    
+    try:
+        result = user_manager.batch_delete_users(user_ids, current_user["id"])
+        return {
+            "message": "批量删除完成",
+            "success_count": result["success"],
+            "failed_count": result["failed"],
+            "skipped_count": result["skipped"],
+            "total": result["total"]
+        }
+        
+    except Exception as e:
+        logger.error(f"批量删除用户失败: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="批量删除用户失败"
+        )
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(chat_message: ChatMessage, current_user: dict = Depends(get_current_user)):

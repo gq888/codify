@@ -183,8 +183,9 @@ const fetchUsers = async () => {
     }
     
     const response = await userApi.getUsers(params)
-    userList.value = response.data
-    totalUsers.value = response.data.length // 实际项目中应该从响应头或分页信息中获取
+    // 适配新的响应数据结构：{users: [], total: number, skip: number, limit: number, search: string}
+    userList.value = response.data.users || []
+    totalUsers.value = response.data.total || 0
     
   } catch (error) {
     ElMessage.error('获取用户列表失败')
@@ -261,8 +262,19 @@ const handleBatchDelete = async () => {
     )
     
     const userIds = selectedUsers.value.map(user => user.id)
-    await userApi.batchDeleteUsers(userIds)
-    ElMessage.success('批量删除成功')
+    const result = await userApi.batchDeleteUsers(userIds)
+    
+    // 适配后端批量删除响应格式
+    if (result.data.success_count > 0) {
+      ElMessage.success(`批量删除成功，成功删除 ${result.data.success_count} 个用户`)
+    }
+    if (result.data.failed_count > 0) {
+      ElMessage.warning(`${result.data.failed_count} 个用户删除失败`)
+    }
+    if (result.data.skipped_count > 0) {
+      ElMessage.info(`${result.data.skipped_count} 个用户被跳过`)
+    }
+    
     fetchUsers()
     
   } catch (error) {

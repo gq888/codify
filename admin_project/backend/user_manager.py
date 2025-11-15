@@ -156,12 +156,27 @@ class UserManager:
     def delete_user(self, user_id: int) -> bool:
         """删除用户（软删除，实际为禁用）"""
         try:
+            # 首先检查用户是否存在
+            user = self.get_user_by_id(user_id)
+            if not user:
+                return False
+            
+            # 如果用户已经是禁用状态，认为删除成功
+            if user['disabled']:
+                return True
+            
             query = """
             UPDATE users SET disabled = TRUE, updated_at = CURRENT_TIMESTAMP
             WHERE id = %s
             """
             affected_rows = self.db.execute_update(query, (user_id,))
-            return affected_rows > 0
+            
+            if affected_rows > 0:
+                logger.info(f"用户删除成功（软删除）: ID {user_id}, 用户名: {user['username']}")
+                return True
+            else:
+                return False
+                
         except Exception as e:
             logger.error(f"用户删除失败: {e}")
             return False
@@ -183,17 +198,98 @@ class UserManager:
         result = self.db.execute_query(query)
         return result[0]['count'] if result else 0
     
-    def search_users(self, search_term: str) -> List[Dict[str, Any]]:
-        """搜索用户"""
+    def get_active_users_count(self) -> int:
+        """获取活跃用户数量（未禁用）"""
+        query = "SELECT COUNT(*) as count FROM users WHERE disabled = FALSE"
+        result = self.db.execute_query(query)
+        return result[0]['count'] if result else 0
+    
+    def get_disabled_users_count(self) -> int:
+        """获取禁用用户数量"""
+        query = "SELECT COUNT(*) as count FROM users WHERE disabled = TRUE"
+        result = self.db.execute_query(query)
+        return result[0]['count'] if result else 0
+    
+    def get_admin_users_count(self) -> int:
+        """获取管理员用户数量"""
+        query = "SELECT COUNT(*) as count FROM users WHERE role = 'admin'"
+        result = self.db.execute_query(query)
+        return result[0]['count'] if result else 0
+    
+    def batch_delete_users(self, user_ids: List[int], current_user_id: int) -> Dict[str, int]:
+        """批量删除用户（事务处理）"""
+        success_count = 0
+        failed_count = 0
+        skipped_count = 0
+        
+        try:
+            # 检查每个用户是否可以删除
+            for user_id in user_ids:
+                # 不能删除当前登录用户
+                if user_id == current_user_id:
+                    logger.warning(f"跳过删除当前登录用户: ID {user_id}")
+                    skipped_count += 1
+                    continue
+                
+                # 检查用户是否存在
+                user = self.get_user_by_id(user_id)
+                if not user:
+                    logger.warning(f"用户不存在: ID {user_id}")
+                    failed_count += 1
+                    continue
+                
+                # 如果用户已经是禁用状态，认为删除成功
+                if user['disabled']:
+                    logger.info(f"用户已经是禁用状态: ID {user_id}, 用户名: {user['username']}")
+                    success_count += 1
+                    continue
+                
+                # 执行删除
+                if self.delete_user(user_id):
+                    success_count += 1
+                else:
+                    failed_count += 1
+            
+            logger.info(f"批量删除用户完成: 成功 {success_count}, 失败 {failed_count}, 跳过 {skipped_count}")
+            return {
+                "success": success_count,
+                "failed": failed_count,
+                "skipped": skipped_count,
+                "total": len(user_ids)
+            }
+            
+        except Exception as e:
+            logger.error(f"批量删除用户失败: {e}")
+            return {
+                "success": success_count,
+                "failed": failed_count,
+                "skipped": skipped_count,
+                "total": len(user_ids)
+            }
+    
+    def search_users(self, search_term: str, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
+        """搜索用户（支持分页）"""
         query = """
         SELECT id, username, email, full_name, role, disabled, 
                created_at, updated_at, last_login
         FROM users
         WHERE username LIKE %s OR email LIKE %s OR full_name LIKE %s
-        ORDER BY username
+        ORDER BY created_at DESC
+        LIMIT %s OFFSET %s
         """
         search_pattern = f"%{search_term}%"
-        return self.db.execute_query(query, (search_pattern, search_pattern, search_pattern))
+        return self.db.execute_query(query, (search_pattern, search_pattern, search_pattern, limit, offset))
+    
+    def get_search_users_count(self, search_term: str) -> int:
+        """获取搜索用户数量"""
+        query = """
+        SELECT COUNT(*) as count 
+        FROM users
+        WHERE username LIKE %s OR email LIKE %s OR full_name LIKE %s
+        """
+        search_pattern = f"%{search_term}%"
+        result = self.db.execute_query(query, (search_pattern, search_pattern, search_pattern))
+        return result[0]['count'] if result else 0
     
     def create_default_admin(self, username: str = "admin", password: str = "admin123") -> Optional[Dict[str, Any]]:
         """创建默认管理员用户"""

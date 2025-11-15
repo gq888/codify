@@ -228,7 +228,8 @@ const handleSubmit = async () => {
       response = await userApi.updateUser(props.userData.id, submitData)
     }
     
-    if (response.status === 200 || response.status === 201) {
+    // 检查响应是否成功（根据后端返回结构）
+    if (response.data && (response.data.id || response.data.username)) {
       ElMessage.success(props.mode === 'add' ? '用户创建成功' : '用户更新成功')
       emit('success')
       visible.value = false
@@ -237,13 +238,6 @@ const handleSubmit = async () => {
     }
     
   } catch (error) {
-    if (error.response?.status === 400) {
-      ElMessage.error(error.response.data?.detail || '数据验证失败')
-    } else if (error.response?.status === 409) {
-      ElMessage.error('用户名或邮箱已存在')
-    } else {
-      ElMessage.error('操作失败，请稍后重试')
-    }
     console.error('用户表单提交失败:', error)
   } finally {
     loading.value = false

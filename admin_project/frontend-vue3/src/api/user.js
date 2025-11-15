@@ -15,7 +15,15 @@ export const userApi = {
   getUsers(params = {}) {
     const { skip = 0, limit = 10, search = '' } = params
     
-    return api.get(`/api/users?skip=${skip}&limit=${limit}`)
+    // 构建查询参数
+    const queryParams = new URLSearchParams()
+    queryParams.append('skip', skip)
+    queryParams.append('limit', limit)
+    if (search) {
+      queryParams.append('search', search)
+    }
+    
+    return api.get(`/api/users?${queryParams.toString()}`)
   },
 
   /**
@@ -66,9 +74,7 @@ export const userApi = {
    * @returns {Promise} 批量删除结果
    */
   batchDeleteUsers(userIds) {
-    // 后端没有批量删除接口，使用循环删除
-    const deletePromises = userIds.map(userId => this.deleteUser(userId))
-    return Promise.all(deletePromises)
+    return api.post('/api/users/batch-delete', userIds)
   },
 
   /**
@@ -79,8 +85,8 @@ export const userApi = {
    */
   searchUsers(keyword, params = {}) {
     const { limit = 10, skip = 0 } = params
-    // 使用现有的用户列表接口，在前端进行搜索过滤
-    return api.get(`/api/users?skip=${skip}&limit=${limit}`)
+    // 使用用户列表接口，通过search参数进行搜索
+    return this.getUsers({ skip, limit, search: keyword })
   },
 
   /**
