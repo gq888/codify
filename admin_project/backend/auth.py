@@ -1,8 +1,12 @@
 import bcrypt
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
-from .models import TokenData
-from .config import SECRET_KEY, ALGORITHM
+try:
+    from .models import TokenData
+    from .config import SECRET_KEY, ALGORITHM
+except ImportError:
+    from models import TokenData
+    from config import SECRET_KEY, ALGORITHM
 from typing import Optional
 
 def verify_password(plain_password, hashed_password):

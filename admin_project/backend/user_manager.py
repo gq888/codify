@@ -1,7 +1,11 @@
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from .database import db_manager
-from .auth import get_password_hash, verify_password
+try:
+    from .database import db_manager
+    from .auth import get_password_hash, verify_password
+except ImportError:
+    from database import db_manager
+    from auth import get_password_hash, verify_password
 import logging
 
 logger = logging.getLogger(__name__)

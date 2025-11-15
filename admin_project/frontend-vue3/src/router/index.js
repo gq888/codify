@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import Login from '@/views/Login.vue'
+import AppLayout from '@/components/AppLayout.vue'
 import Dashboard from '@/views/Dashboard.vue'
 import UserManagement from '@/views/UserManagement.vue'
 
@@ -12,15 +13,22 @@ const routes = [
   },
   {
     path: '/',
-    name: 'Dashboard',
-    component: Dashboard,
-    meta: { requiresAuth: true }
-  },
-  {
-    path: '/users',
-    name: 'UserManagement',
-    component: UserManagement,
-    meta: { requiresAuth: true }
+    component: AppLayout,
+    meta: { requiresAuth: true },
+    children: [
+      {
+        path: '',
+        name: 'Dashboard',
+        component: Dashboard,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: '/users',
+        name: 'UserManagement',
+        component: UserManagement,
+        meta: { requiresAuth: true }
+      }
+    ]
   }
 ]
 

@@ -1,7 +1,10 @@
 import requests
 import json
 from typing import Dict, Any, Optional
-from .config import AGENT_SERVICE_URL, CHAIN_INVOKE_ENDPOINT
+try:
+    from .config import AGENT_SERVICE_URL, CHAIN_INVOKE_ENDPOINT
+except ImportError:
+    from config import AGENT_SERVICE_URL, CHAIN_INVOKE_ENDPOINT
 import asyncio
 import aiohttp
 

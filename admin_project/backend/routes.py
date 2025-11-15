@@ -1,12 +1,20 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from datetime import timedelta
-from .models import Token, User, UserCreate, UserUpdate, UserResponse, LoginRequest, ChatMessage, ChatResponse
-from .auth import verify_password, create_access_token, verify_token
-from .config import ACCESS_TOKEN_EXPIRE_MINUTES
-from .agent_client import AgentService
-from .user_manager import user_manager
-from .database import db_manager
+try:
+    from .models import Token, User, UserCreate, UserUpdate, UserResponse, LoginRequest, ChatMessage, ChatResponse
+    from .auth import verify_password, create_access_token, verify_token
+    from .config import ACCESS_TOKEN_EXPIRE_MINUTES
+    from .agent_client import AgentService
+    from .user_manager import user_manager
+    from .database import db_manager
+except ImportError:
+    from models import Token, User, UserCreate, UserUpdate, UserResponse, LoginRequest, ChatMessage, ChatResponse
+    from auth import verify_password, create_access_token, verify_token
+    from config import ACCESS_TOKEN_EXPIRE_MINUTES
+    from agent_client import AgentService
+    from user_manager import user_manager
+    from database import db_manager
 from typing import Optional, List, Dict, Any
 import logging
 
