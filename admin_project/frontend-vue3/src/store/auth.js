@@ -14,12 +14,12 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await api.post('/api/login', credentials)
       const data = response.data
       
-      if (response.status === 200) {
-        token.value = data.access_token
-        username.value = data.username
+      if (response.status === 200 && data.code === 200) {
+        token.value = data.data.access_token
+        username.value = data.data.username
         
-        localStorage.setItem('access_token', data.access_token)
-        localStorage.setItem('username', data.username)
+        localStorage.setItem('access_token', data.data.access_token)
+        localStorage.setItem('username', data.data.username)
         
         ElMessage.success('登录成功')
         return { success: true }

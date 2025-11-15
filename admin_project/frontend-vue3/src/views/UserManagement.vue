@@ -44,8 +44,8 @@
         <el-col :span="6">
           <el-select v-model="statusFilter" placeholder="选择状态" clearable @change="handleSearch">
             <el-option label="全部状态" value="" />
-            <el-option label="启用" value="active" />
-            <el-option label="禁用" value="disabled" />
+            <el-option label="启用" value="false" />
+            <el-option label="禁用" value="true" />
           </el-select>
         </el-col>
         <el-col :span="4">
@@ -155,7 +155,7 @@ const pageSize = ref(10)
 const totalUsers = ref(0)
 const searchKeyword = ref('')
 const roleFilter = ref('')
-const statusFilter = ref('')
+const statusFilter = ref('false')
 
 // 对话框状态
 const dialogVisible = ref(false)
@@ -179,7 +179,9 @@ const fetchUsers = async () => {
     const params = {
       skip: (currentPage.value - 1) * pageSize.value,
       limit: pageSize.value,
-      search: searchKeyword.value
+      search: searchKeyword.value,
+      role: roleFilter.value,
+      disabled: statusFilter.value
     }
     
     const response = await userApi.getUsers(params)

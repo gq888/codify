@@ -10,10 +10,12 @@ export const userApi = {
    * @param {number} params.skip - 跳过的记录数
    * @param {number} params.limit - 每页记录数
    * @param {string} params.search - 搜索关键词
+   * @param {string} params.role - 角色筛选（admin/user）
+   * @param {boolean} params.disabled - 状态筛选（true/false）
    * @returns {Promise} 用户列表数据
    */
   getUsers(params = {}) {
-    const { skip = 0, limit = 10, search = '' } = params
+    const { skip = 0, limit = 10, search = '', role = '', disabled = '' } = params
     
     // 构建查询参数
     const queryParams = new URLSearchParams()
@@ -21,6 +23,12 @@ export const userApi = {
     queryParams.append('limit', limit)
     if (search) {
       queryParams.append('search', search)
+    }
+    if (role) {
+      queryParams.append('role', role)
+    }
+    if (disabled !== '') {
+      queryParams.append('disabled', disabled)
     }
     
     return api.get(`/api/users?${queryParams.toString()}`)

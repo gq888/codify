@@ -67,9 +67,13 @@ async def login_endpoint(login_request: LoginRequest):
         data={"sub": user["username"]}, expires_delta=access_token_expires
     )
     return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "username": user["username"]
+        "code": 200,
+        "msg": "登录成功",
+        "data": {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "username": user["username"]
+        }
     }
 
 @router.post("/register", response_model=UserResponse)
@@ -153,9 +157,11 @@ async def get_users(
     skip: int = 0, 
     limit: int = 100, 
     search: Optional[str] = None,
+    role: Optional[str] = None,
+    disabled: Optional[bool] = None,
     current_user: dict = Depends(get_current_user)
 ):
-    """获取用户列表（管理员功能）- 支持搜索和分页"""
+    """获取用户列表（管理员功能）- 支持搜索、角色筛选、状态筛选和分页"""
     # 检查权限
     if current_user["role"] != "admin":
         raise HTTPException(
@@ -163,15 +169,24 @@ async def get_users(
             detail="权限不足"
         )
     
+    # 验证角色参数
+    if role is not None and role not in ["admin", "user"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="角色参数必须是 'admin' 或 'user'"
+        )
+    
     try:
-        # 如果有搜索条件，使用搜索功能
+        # 如果有搜索条件，使用搜索功能（支持角色和状态筛选）
         if search and search.strip():
-            users = user_manager.search_users(search, limit=limit, offset=skip)
-            total = user_manager.get_search_users_count(search)  # 搜索结果总数
+            users = user_manager.search_users(
+                search, limit=limit, offset=skip, role=role, disabled=disabled
+            )
+            total = user_manager.get_search_users_count(search, role=role, disabled=disabled)
         else:
-            # 获取所有用户（分页）
-            users = user_manager.get_all_users(limit=limit, offset=skip)
-            total = user_manager.get_users_count()
+            # 获取所有用户（支持角色和状态筛选）
+            users = user_manager.get_all_users_filtered(limit=limit, offset=skip, role=role, disabled=disabled)
+            total = user_manager.get_users_count_filtered(role=role, disabled=disabled)
         
         # 转换为响应模型
         user_responses = [UserResponse(**user) for user in users]
@@ -181,7 +196,9 @@ async def get_users(
             "total": total,
             "skip": skip,
             "limit": limit,
-            "search": search
+            "search": search,
+            "role": role,
+            "disabled": disabled
         }
         
     except Exception as e:

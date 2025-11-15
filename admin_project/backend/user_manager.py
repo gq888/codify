@@ -192,10 +192,61 @@ class UserManager:
         """
         return self.db.execute_query(query, (limit, offset))
     
+    def get_all_users_filtered(self, limit: int = 100, offset: int = 0, 
+                              role: Optional[str] = None, disabled: Optional[bool] = None) -> List[Dict[str, Any]]:
+        """获取所有用户列表（支持角色和状态筛选）"""
+        # 基础查询
+        base_query = """
+        SELECT id, username, email, full_name, role, disabled, 
+               created_at, updated_at, last_login
+        FROM users
+        WHERE 1=1
+        """
+        
+        # 条件参数
+        params = []
+        
+        # 添加角色筛选条件
+        if role is not None and role in ['admin', 'user']:
+            base_query += " AND role = %s"
+            params.append(role)
+        
+        # 添加状态筛选条件
+        if disabled is not None:
+            base_query += " AND disabled = %s"
+            params.append(disabled)
+        
+        # 添加排序和分页
+        base_query += " ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        
+        return self.db.execute_query(base_query, tuple(params))
+    
     def get_users_count(self) -> int:
         """获取用户总数"""
         query = "SELECT COUNT(*) as count FROM users"
         result = self.db.execute_query(query)
+        return result[0]['count'] if result else 0
+    
+    def get_users_count_filtered(self, role: Optional[str] = None, disabled: Optional[bool] = None) -> int:
+        """获取用户总数（支持角色和状态筛选）"""
+        # 基础查询
+        base_query = "SELECT COUNT(*) as count FROM users WHERE 1=1"
+        
+        # 条件参数
+        params = []
+        
+        # 添加角色筛选条件
+        if role is not None and role in ['admin', 'user']:
+            base_query += " AND role = %s"
+            params.append(role)
+        
+        # 添加状态筛选条件
+        if disabled is not None:
+            base_query += " AND disabled = %s"
+            params.append(disabled)
+        
+        result = self.db.execute_query(base_query, tuple(params) if params else ())
         return result[0]['count'] if result else 0
     
     def get_active_users_count(self) -> int:
@@ -267,28 +318,60 @@ class UserManager:
                 "total": len(user_ids)
             }
     
-    def search_users(self, search_term: str, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
-        """搜索用户（支持分页）"""
-        query = """
+    def search_users(self, search_term: str, limit: int = 100, offset: int = 0, 
+                    role: Optional[str] = None, disabled: Optional[bool] = None) -> List[Dict[str, Any]]:
+        """搜索用户（支持分页，新增角色和状态筛选）"""
+        # 基础查询
+        base_query = """
         SELECT id, username, email, full_name, role, disabled, 
                created_at, updated_at, last_login
         FROM users
-        WHERE username LIKE %s OR email LIKE %s OR full_name LIKE %s
-        ORDER BY created_at DESC
-        LIMIT %s OFFSET %s
+        WHERE (username LIKE %s OR email LIKE %s OR full_name LIKE %s)
         """
-        search_pattern = f"%{search_term}%"
-        return self.db.execute_query(query, (search_pattern, search_pattern, search_pattern, limit, offset))
+        
+        # 条件参数
+        params = [f"%{search_term}%", f"%{search_term}%", f"%{search_term}%"]
+        
+        # 添加角色筛选条件
+        if role is not None and role in ['admin', 'user']:
+            base_query += " AND role = %s"
+            params.append(role)
+        
+        # 添加状态筛选条件
+        if disabled is not None:
+            base_query += " AND disabled = %s"
+            params.append(disabled)
+        
+        # 添加排序和分页
+        base_query += " ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        
+        return self.db.execute_query(base_query, tuple(params))
     
-    def get_search_users_count(self, search_term: str) -> int:
-        """获取搜索用户数量"""
-        query = """
+    def get_search_users_count(self, search_term: str, role: Optional[str] = None, 
+                              disabled: Optional[bool] = None) -> int:
+        """获取搜索用户数量（支持角色和状态筛选）"""
+        # 基础查询
+        base_query = """
         SELECT COUNT(*) as count 
         FROM users
-        WHERE username LIKE %s OR email LIKE %s OR full_name LIKE %s
+        WHERE (username LIKE %s OR email LIKE %s OR full_name LIKE %s)
         """
-        search_pattern = f"%{search_term}%"
-        result = self.db.execute_query(query, (search_pattern, search_pattern, search_pattern))
+        
+        # 条件参数
+        params = [f"%{search_term}%", f"%{search_term}%", f"%{search_term}%"]
+        
+        # 添加角色筛选条件
+        if role is not None and role in ['admin', 'user']:
+            base_query += " AND role = %s"
+            params.append(role)
+        
+        # 添加状态筛选条件
+        if disabled is not None:
+            base_query += " AND disabled = %s"
+            params.append(disabled)
+        
+        result = self.db.execute_query(base_query, tuple(params))
         return result[0]['count'] if result else 0
     
     def create_default_admin(self, username: str = "admin", password: str = "admin123") -> Optional[Dict[str, Any]]:
