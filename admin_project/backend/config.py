@@ -11,8 +11,8 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
 # 智能体服务配置
-AGENT_SERVICE_URL = os.getenv("AGENT_SERVICE_URL", "http://localhost:8002")
-CHAIN_INVOKE_ENDPOINT = "/chain/invoke"
+AGENT_SERVICE_URL = os.getenv("AGENT_SERVICE_URL", "http://localhost:8003")
+CHAIN_INVOKE_ENDPOINT = "/graph/invoke"
 
 # 数据库配置
 DB_CONFIG = {

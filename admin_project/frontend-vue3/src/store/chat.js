@@ -36,7 +36,7 @@ export const useChatStore = defineStore('chat', () => {
     isLoading.value = true
     
     try {
-      const response = await api.post('/api/chat', { message })
+      const response = await api.post('/api/chat', { message }, { timeout: 60000 })
       const data = response.data
       
       if (response.status === 200 && data.status === 'success') {
@@ -50,6 +50,9 @@ export const useChatStore = defineStore('chat', () => {
         const authStore = useAuthStore()
         authStore.logout()
         throw new Error('登录已过期')
+      } else if (error.code === 'ECONNABORTED') {
+        // 请求超时（通常是模型响应较慢）
+        addMessage('抱歉，服务器响应超时，请稍后重试。', 'agent')
       } else {
         addMessage('抱歉，网络连接失败，请稍后重试。', 'agent')
       }
