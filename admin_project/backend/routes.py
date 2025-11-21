@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, WebSocket, WebSocketDisconnect
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from datetime import timedelta
 try:
@@ -17,6 +17,8 @@ except ImportError:
     from database import db_manager
 from typing import Optional, List, Dict, Any
 import logging
+import json
+import aiohttp
 
 router = APIRouter()
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
@@ -434,6 +436,116 @@ async def chat_endpoint(chat_message: ChatMessage, current_user: dict = Depends(
             status="error",
             error=str(e)
         )
+
+
+@router.websocket("/chat/ws")
+async def chat_stream(websocket: WebSocket):
+    await websocket.accept()
+    try:
+        token = websocket.query_params.get("token")
+        if not token:
+            await websocket.send_json({"type": "error", "code": "unauthorized", "error": "缺少认证 token"})
+            await websocket.close(code=1008)
+            return
+
+        username = verify_token(token)
+        if username is None:
+            await websocket.send_json({"type": "error", "code": "unauthorized", "error": "登录已过期或无效"})
+            await websocket.close(code=1008)
+            return
+
+        user = user_manager.get_user_by_username(username)
+        if not user:
+            await websocket.send_json({"type": "error", "code": "unauthorized", "error": "用户不存在"})
+            await websocket.close(code=1008)
+            return
+        if user.get("disabled"):
+            await websocket.send_json({"type": "error", "code": "forbidden", "error": "账户已禁用"})
+            await websocket.close(code=1008)
+            return
+
+        init_data = await websocket.receive_json()
+        message = init_data.get("message")
+        if not isinstance(message, str) or not message.strip():
+            await websocket.send_json({"type": "error", "code": "bad_request", "error": "message 字段不能为空"})
+            await websocket.close(code=1003)
+            return
+
+        ws_url = agent_service._build_ws_url()
+        final_answer = None
+
+        async with aiohttp.ClientSession() as session:
+            async with session.ws_connect(ws_url, timeout=agent_service.timeout) as ws:
+                await ws.send_json({"input": message})
+
+                async for msg in ws:
+                    if msg.type == aiohttp.WSMsgType.TEXT:
+                        try:
+                            event = json.loads(msg.data)
+                        except json.JSONDecodeError:
+                            continue
+
+                        event_type = event.get("event")
+                        name = event.get("name")
+                        metadata = event.get("metadata") or {}
+                        node = metadata.get("langgraph_node") or name
+
+                        if event_type == "on_chat_model_stream":
+                            data = event.get("data") or {}
+                            chunk = data.get("chunk") or {}
+                            if isinstance(chunk, dict):
+                                content_piece = chunk.get("content") or ""
+                            else:
+                                content_piece = str(chunk)
+                            if content_piece:
+                                await websocket.send_json({
+                                    "type": "token",
+                                    "node": node,
+                                    "content": content_piece,
+                                })
+
+                        if event_type == "on_chain_end":
+                            data = event.get("data") or {}
+                            output = data.get("output")
+                            if isinstance(output, dict):
+                                messages = output.get("messages") or []
+                                if messages:
+                                    last_msg = messages[-1]
+                                    content = last_msg.get("content")
+                                    if isinstance(content, list):
+                                        parts: list[str] = []
+                                        for part in content:
+                                            if isinstance(part, dict):
+                                                text = part.get("text") or part.get("content")
+                                                if isinstance(text, str):
+                                                    parts.append(text)
+                                            elif isinstance(part, str):
+                                                parts.append(part)
+                                        content = "".join(parts)
+                                    # if isinstance(content, str):
+                                    #     final_answer = content
+                                    #     await websocket.send_json({
+                                    #         "type": "final",
+                                    #         "node": node,
+                                    #         "content": final_answer,
+                                    #     })
+
+                    elif msg.type in (
+                        aiohttp.WSMsgType.CLOSE,
+                        aiohttp.WSMsgType.CLOSING,
+                        aiohttp.WSMsgType.CLOSED,
+                    ):
+                        break
+
+        await websocket.close()
+    except WebSocketDisconnect:
+        return
+    except Exception as e:
+        try:
+            await websocket.send_json({"type": "error", "code": "internal", "error": str(e)})
+        except Exception:
+            pass
+        await websocket.close()
 
 @router.get("/agent/health")
 async def check_agent_health():

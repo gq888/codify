@@ -105,7 +105,7 @@ const handleSendMessage = async () => {
   inputMessage.value = ''
   
   try {
-    await chatStore.sendMessage(message)
+    await chatStore.sendMessageStream(message)
     await scrollToBottom()
   } catch (error) {
     if (error.message === '登录已过期') {

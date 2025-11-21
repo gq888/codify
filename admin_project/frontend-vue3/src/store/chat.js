@@ -28,37 +28,97 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
   
-  const sendMessage = async (message) => {
+  const sendMessageStream = async (message) => {
     if (!message.trim()) return
     
-    // 添加用户消息
     addMessage(message, 'user')
     isLoading.value = true
     
-    try {
-      const response = await api.post('/api/chat', { message }, { timeout: 60000 })
-      const data = response.data
+    const authStore = useAuthStore()
+    const token = authStore.token
+    
+    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    const wsUrl = `${protocol}://${window.location.host}/api/chat/ws?token=${encodeURIComponent(token || '')}`
+    
+    return new Promise((resolve, reject) => {
+      let ws
+      let agentIndex = null
       
-      if (response.status === 200 && data.status === 'success') {
-        addMessage(data.response, 'agent')
-      } else {
-        addMessage(`抱歉，处理消息时出现错误：${data.error || '未知错误'}`, 'agent')
+      try {
+        ws = new WebSocket(wsUrl)
+      } catch (err) {
+        isLoading.value = false
+        addMessage('抱歉，聊天连接建立失败，请稍后重试。', 'agent')
+        reject(err)
+        return
       }
-    } catch (error) {
-      if (error.response?.status === 401) {
-        // Token过期，需要重新登录
-        const authStore = useAuthStore()
-        authStore.logout()
-        throw new Error('登录已过期')
-      } else if (error.code === 'ECONNABORTED') {
-        // 请求超时（通常是模型响应较慢）
-        addMessage('抱歉，服务器响应超时，请稍后重试。', 'agent')
-      } else {
-        addMessage('抱歉，网络连接失败，请稍后重试。', 'agent')
+      
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ message }))
       }
-    } finally {
-      isLoading.value = false
-    }
+      
+      ws.onmessage = (event) => {
+        let data
+        try {
+          data = JSON.parse(event.data)
+        } catch {
+          return
+        }
+        
+        if (data.type === 'error') {
+          if (data.code === 'unauthorized') {
+            const innerAuth = useAuthStore()
+            innerAuth.logout()
+            isLoading.value = false
+            ws.close()
+            reject(new Error('登录已过期'))
+            return
+          }
+          
+          addMessage(`抱歉，聊天发生错误：${data.error || '未知错误'}`, 'agent')
+          isLoading.value = false
+          ws.close()
+          reject(new Error(data.error || 'WebSocket error'))
+          return
+        }
+        
+        if (data.type === 'token' || data.type === 'final') {
+          if (agentIndex === null) {
+            messages.value.push({
+              content: '',
+              sender: 'agent',
+              timestamp: new Date()
+            })
+            agentIndex = messages.value.length - 1
+          }
+          
+          const piece = data.content || ''
+          if (piece) {
+            messages.value[agentIndex].content += piece
+          }
+          
+          if (data.type === 'final') {
+            isLoading.value = false
+            ws.close()
+            resolve()
+          }
+        }
+      }
+      
+      ws.onerror = () => {
+        if (isLoading.value) {
+          isLoading.value = false
+        }
+        addMessage('抱歉，聊天连接出现错误，请稍后重试。', 'agent')
+        reject(new Error('WebSocket error'))
+      }
+      
+      ws.onclose = () => {
+        if (isLoading.value) {
+          isLoading.value = false
+        }
+      }
+    })
   }
   
   const minimize = () => {
@@ -81,7 +141,7 @@ export const useChatStore = defineStore('chat', () => {
     hasNewMessage,
     isLoading,
     addMessage,
-    sendMessage,
+    sendMessageStream,
     minimize,
     restore,
     close
