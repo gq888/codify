@@ -4,8 +4,8 @@ from fastapi import FastAPI, HTTPException
 from langchain_core.messages import HumanMessage
 from pydantic import BaseModel
 
-from .config import ConfigError, get_settings
-from .graph import create_graph
+from config import ConfigError, get_settings
+from graph import create_graph
 
 settings = get_settings()
 graph = create_graph(settings)

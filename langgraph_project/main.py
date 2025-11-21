@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import uvicorn
 
-from .config import ConfigError, get_settings
+# Add the current directory to Python path to handle imports
+sys.path.insert(0, str(Path(__file__).parent))
+
+from config import ConfigError, get_settings
 
 
 def main() -> None:
@@ -19,7 +23,7 @@ def main() -> None:
         sys.exit(1)
 
     uvicorn.run(
-        "langgraph_project.api:app",
+        "api:app",
         host=settings.host,
         port=settings.port,
         reload=settings.reload,
