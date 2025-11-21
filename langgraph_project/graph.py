@@ -8,8 +8,8 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from config import Settings
-from tools.weather import get_weather
+from .config import Settings
+from .tools.weather import get_weather
 
 
 class ChatState(TypedDict):
