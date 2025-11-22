@@ -71,12 +71,60 @@ export const useChatStore = defineStore('chat', () => {
           let result
           let ok = true
           let errorMsg = ''
+          const logs = []
+
+          const originalConsole = {
+            log: console.log,
+            info: console.info,
+            warn: console.warn,
+            error: console.error,
+            debug: console.debug
+          }
+
+          const makeWrapper = (level, fn) => (...args) => {
+            let message = ''
+            try {
+              message = args.map(arg => {
+                if (typeof arg === 'string') return arg
+                try {
+                  return JSON.stringify(arg)
+                } catch {
+                  return String(arg)
+                }
+              }).join(' ')
+            } catch {
+              message = '[无法序列化的 console 参数]'
+            }
+
+            logs.push({ level, message })
+
+            try {
+              if (typeof fn === 'function') {
+                fn.apply(console, args)
+              }
+            } catch {
+              // 忽略原始 console 调用错误
+            }
+          }
+
           try {
+            console.log = makeWrapper('log', originalConsole.log)
+            console.info = makeWrapper('info', originalConsole.info)
+            console.warn = makeWrapper('warn', originalConsole.warn)
+            console.error = makeWrapper('error', originalConsole.error)
+            console.debug = makeWrapper('debug', originalConsole.debug)
+
             // eslint-disable-next-line no-eval
             result = eval(code)
           } catch (e) {
             ok = false
             errorMsg = String(e)
+          } finally {
+            console.log = originalConsole.log
+            console.info = originalConsole.info
+            console.warn = originalConsole.warn
+            console.error = originalConsole.error
+            console.debug = originalConsole.debug
           }
 
           let resultStr = ''
@@ -96,12 +144,22 @@ export const useChatStore = defineStore('chat', () => {
             addMessage(`[浏览器 JS 执行错误] ${errorMsg}`, 'system')
           }
 
+          if (logs.length) {
+            try {
+              const preview = logs.map(item => `[${item.level}] ${item.message}`).join('\n')
+              addMessage(`[浏览器 JS 日志]\n${preview}`, 'system')
+            } catch {
+              // 忽略日志展示错误
+            }
+          }
+
           try {
             ws.send(JSON.stringify({
               type: 'js_eval_result',
               ok,
               result: ok ? resultStr : null,
-              error: ok ? null : errorMsg
+              error: ok ? null : errorMsg,
+              logs
             }))
           } catch {
             // 忽略发送错误

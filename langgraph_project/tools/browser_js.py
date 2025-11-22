@@ -31,6 +31,7 @@ class BrowserEvalOutput(BaseModel):
         ok: 浏览器 eval 是否执行成功（仅在基于 stdin 的结果回传模式下、且收到结构化结果时有效）。
         result: eval 成功时的结果字符串（来自前端 js_eval_result.result 字段）。
         error: eval 失败时的错误信息（来自前端 js_eval_result.error 字段）。
+        logs: 浏览器在 eval 期间产生的 console 日志列表（来自前端 js_eval_result.logs 字段）。
         raw: 从 stdin 读取的原始 JSON 行，通常是前端发送的 js_eval_result 消息，便于调试或自定义解析。
     """
 
@@ -47,7 +48,11 @@ class BrowserEvalOutput(BaseModel):
     )
     error: Optional[str] = Field(
         None,
-        description="eval 失败时的错误信息（来自 js_eval_result.error）",
+        description="eval 失败时的错误信息（来自 js_eval_result.error 字段）",
+    )
+    logs: Optional[str] = Field(
+        None,
+        description="浏览器 eval 期间的 console 日志，按行拼接后的字符串表示（来自 js_eval_result.logs）。",
     )
     raw: Optional[str] = Field(
         None,
@@ -58,11 +63,6 @@ class BrowserEvalOutput(BaseModel):
 @tool("browser_eval_js", args_schema=BrowserEvalInput)
 def browser_eval_js(code: str) -> BrowserEvalOutput:
     """使用前端浏览器环境执行 JavaScript 代码的工具。
-
-    默认行为（未启用基于 stdin 的阻塞模式时）：
-    - 工具不会阻塞等待结果，仅返回一段说明性文本；
-    - 上层系统会通过 LangGraph 事件流将 ``code`` 下发到浏览器，
-      由前端通过 WebSocket 的 ``js_eval_request``/``js_eval_result`` 协议执行并回传结果。
 
     启用基于 stdin 的结果回传模式（例如设置环境变量 ``BROWSER_EVAL_USE_STDIN=1`` 并由后端将
     浏览器的 ``js_eval_result`` 消息写入子进程 stdin）时：
@@ -77,24 +77,12 @@ def browser_eval_js(code: str) -> BrowserEvalOutput:
 
     logger.info("BrowserEval tool invoked", extra={"code_preview": code[:200]})
 
-    use_stdin = 1  # os.getenv("BROWSER_EVAL_USE_STDIN") == "1"
-
-    if not use_stdin:
-        # 保持原有非阻塞行为，依赖外部系统通过事件流+WebSocket 完成实际执行。
-        return BrowserEvalOutput(
-            code=code,
-            note=(
-                "已请求在浏览器环境中执行上述 JavaScript 代码。"
-                " 前端应通过现有 WebSocket 通道接收代码、使用 eval 执行，"
-                "并将执行结果以新的对话消息或专用事件返回给智能体系统。"
-            ),
-        )
-
     # 启用基于 stdin 的结果回传模式
     raw_line: Optional[str] = None
     ok: Optional[bool] = None
     result_value: Optional[str] = None
     error_value: Optional[str] = None
+    logs_value: Optional[str] = None
 
     try:
         # 提示性日志，避免与正式输出混淆，应由调用方自行解析 stdout/stderr。
@@ -114,9 +102,33 @@ def browser_eval_js(code: str) -> BrowserEvalOutput:
                     ok = bool(payload.get("ok"))
                     res = payload.get("result")
                     err = payload.get("error")
+                    logs = payload.get("logs")
 
                     result_value = None if res is None else str(res)
                     error_value = None if err is None else str(err)
+
+                    # 将 logs 规范化为多行字符串，方便模型直接阅读
+                    if isinstance(logs, list):
+                        lines: list[str] = []
+                        for item in logs:
+                            if not isinstance(item, dict):
+                                try:
+                                    lines.append(str(item))
+                                except Exception:
+                                    continue
+                                continue
+
+                            level = item.get("level") or "log"
+                            msg = item.get("message")
+                            if not isinstance(msg, str):
+                                try:
+                                    msg = json.dumps(msg, ensure_ascii=False)
+                                except Exception:
+                                    msg = str(msg)
+                            lines.append(f"[{level}] {msg}")
+                        logs_value = "\n".join(lines) if lines else None
+                    elif isinstance(logs, str):
+                        logs_value = logs
 
                     if ok:
                         note = "浏览器 eval 执行成功，具体结果见 result 字段。"
@@ -134,5 +146,6 @@ def browser_eval_js(code: str) -> BrowserEvalOutput:
         ok=ok,
         result=result_value,
         error=error_value,
+        logs=logs_value,
         raw=raw_line,
     )
