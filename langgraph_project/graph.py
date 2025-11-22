@@ -10,6 +10,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from .config import Settings
 from .tools.weather import get_weather
+from .tools.browser_js import browser_eval_js
 
 
 class ChatState(TypedDict):
@@ -18,7 +19,7 @@ class ChatState(TypedDict):
 
 def create_graph(settings: Settings):
     """Create and compile the LangGraph graph for the Qwen assistant with tools."""
-    tools = [get_weather]
+    tools = [get_weather, browser_eval_js]
 
     llm = ChatOpenAI(
         model=settings.model,

@@ -58,6 +58,7 @@ export const useChatStore = defineStore('chat', () => {
       }
       
       ws.onmessage = (event) => {
+        console.log(event.data)
         let data
         try {
           data = JSON.parse(event.data)
@@ -65,6 +66,65 @@ export const useChatStore = defineStore('chat', () => {
           return
         }
         
+        if (data.type === 'js_eval_request') {
+          const code = data.code || ''
+          let result
+          let ok = true
+          let errorMsg = ''
+          try {
+            // eslint-disable-next-line no-eval
+            result = eval(code)
+          } catch (e) {
+            ok = false
+            errorMsg = String(e)
+          }
+
+          let resultStr = ''
+          if (ok) {
+            try {
+              if (typeof result === 'string') {
+                resultStr = result
+              } else {
+                resultStr = JSON.stringify(result)
+              }
+            } catch {
+              resultStr = String(result)
+            }
+
+            addMessage(`[浏览器 JS 执行结果] ${resultStr}`, 'system')
+          } else {
+            addMessage(`[浏览器 JS 执行错误] ${errorMsg}`, 'system')
+          }
+
+          try {
+            ws.send(JSON.stringify({
+              type: 'js_eval_result',
+              ok,
+              result: ok ? resultStr : null,
+              error: ok ? null : errorMsg
+            }))
+          } catch {
+            // 忽略发送错误
+          }
+
+          return
+        }
+
+        if (data.type === 'tool' && data.phase === 'start') {
+          const tool = data.tool || '未知工具'
+          let preview = ''
+          if (data.input) {
+            try {
+              const text = String(data.input)
+              preview = ` 参数: ${text.slice(0, 80)}${text.length > 80 ? '...' : ''}`
+            } catch {
+              preview = ''
+            }
+          }
+          addMessage(`[工具] ${tool}${preview}`, 'system')
+          return
+        }
+
         if (data.type === 'error') {
           if (data.code === 'unauthorized') {
             const innerAuth = useAuthStore()
@@ -99,8 +159,6 @@ export const useChatStore = defineStore('chat', () => {
           
           if (data.type === 'final') {
             isLoading.value = false
-            ws.close()
-            resolve()
           }
         }
       }
@@ -117,6 +175,7 @@ export const useChatStore = defineStore('chat', () => {
         if (isLoading.value) {
           isLoading.value = false
         }
+        resolve()
       }
     })
   }

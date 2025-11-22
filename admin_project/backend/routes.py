@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from datetime import timedelta
 try:
@@ -18,6 +19,8 @@ except ImportError:
 from typing import Optional, List, Dict, Any
 import logging
 import json
+import asyncio
+import sys
 import aiohttp
 
 router = APIRouter()
@@ -404,37 +407,63 @@ async def batch_delete_users(user_ids: List[int], current_user: dict = Depends(g
             detail="批量删除用户失败"
         )
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post("/chat")
 async def chat_endpoint(chat_message: ChatMessage, current_user: dict = Depends(get_current_user)):
-    """处理用户对话消息"""
     try:
-        # 检查用户是否有聊天权限
         if current_user.get("disabled"):
             return ChatResponse(
                 response="您的账户已被禁用，无法使用聊天功能",
                 status="error",
-                error="账户已禁用"
+                error="账户已禁用",
             )
-        
-        # 调用智能体服务
-        result = await agent_service.send_message(chat_message.message)
-        
-        if result["status"] == "success":
-            return ChatResponse(
-                response=result["response"],
-                status="success"
-            )
-        else:
-            return ChatResponse(
-                response=result["response"],
-                status="error",
-                error=result.get("error")
-            )
+
+        async def event_generator():
+            cmd = [
+                sys.executable,
+                "-m",
+                "langgraph_project.cli",
+                "--stream-events",
+                chat_message.message,
+            ]
+
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    cwd=agent_service.project_root,
+                )
+            except Exception as exc:  # noqa: BLE001
+                err_obj = {"event": "error", "error": f"无法启动智能体脚本: {exc}"}
+                yield json.dumps(err_obj, ensure_ascii=False) + "\n"
+                return
+
+            try:
+                assert proc.stdout is not None
+
+                async for raw_line in proc.stdout:
+                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                    if not line:
+                        continue
+                    yield line + "\n"
+
+                if proc.stderr is not None:
+                    err_text = (await proc.stderr.read()).decode("utf-8", errors="ignore").strip()
+                    if err_text:
+                        logger.error("LangGraph CLI stderr (/api/chat): %s", err_text)
+
+            finally:
+                try:
+                    await proc.wait()
+                except Exception:
+                    pass
+
+        return StreamingResponse(event_generator(), media_type="application/x-ndjson")
     except Exception as e:
         return ChatResponse(
             response="处理消息时出现错误",
             status="error",
-            error=str(e)
+            error=str(e),
         )
 
 
@@ -471,71 +500,115 @@ async def chat_stream(websocket: WebSocket):
             await websocket.close(code=1003)
             return
 
-        ws_url = agent_service._build_ws_url()
-        final_answer = None
+        # 通过本地 LangGraph CLI 以事件流的形式获取推理过程
+        cmd = [
+            sys.executable,
+            "-m",
+            "langgraph_project.cli",
+            "--stream-events",
+            message,
+        ]
 
-        async with aiohttp.ClientSession() as session:
-            async with session.ws_connect(ws_url, timeout=agent_service.timeout) as ws:
-                await ws.send_json({"input": message})
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=agent_service.project_root,
+            )
+        except Exception as exc:  # noqa: BLE001
+            await websocket.send_json(
+                {"type": "error", "code": "internal", "error": f"无法启动智能体脚本: {exc}"}
+            )
+            await websocket.close(code=1011)
+            return
 
-                async for msg in ws:
-                    if msg.type == aiohttp.WSMsgType.TEXT:
-                        try:
-                            event = json.loads(msg.data)
-                        except json.JSONDecodeError:
-                            continue
+        try:
+            assert proc.stdout is not None
 
-                        event_type = event.get("event")
-                        name = event.get("name")
-                        metadata = event.get("metadata") or {}
-                        node = metadata.get("langgraph_node") or name
+            async for raw_line in proc.stdout:
+                line = raw_line.decode("utf-8", errors="ignore").strip()
+                if not line:
+                    continue
 
-                        if event_type == "on_chat_model_stream":
-                            data = event.get("data") or {}
-                            chunk = data.get("chunk") or {}
-                            if isinstance(chunk, dict):
-                                content_piece = chunk.get("content") or ""
-                            else:
-                                content_piece = str(chunk)
-                            if content_piece:
-                                await websocket.send_json({
-                                    "type": "token",
-                                    "node": node,
-                                    "content": content_piece,
-                                })
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
 
-                        if event_type == "on_chain_end":
-                            data = event.get("data") or {}
-                            output = data.get("output")
-                            if isinstance(output, dict):
-                                messages = output.get("messages") or []
-                                if messages:
-                                    last_msg = messages[-1]
-                                    content = last_msg.get("content")
-                                    if isinstance(content, list):
-                                        parts: list[str] = []
-                                        for part in content:
-                                            if isinstance(part, dict):
-                                                text = part.get("text") or part.get("content")
-                                                if isinstance(text, str):
-                                                    parts.append(text)
-                                            elif isinstance(part, str):
-                                                parts.append(part)
-                                        content = "".join(parts)
-                                    # if isinstance(content, str):
-                                    #     final_answer = content
-                                    #     await websocket.send_json({
-                                    #         "type": "final",
-                                    #         "node": node,
-                                    #         "content": final_answer,
-                                    #     })
+                event_type = event.get("event")
+                name = event.get("name")
+                metadata = event.get("metadata") or {}
+                node = metadata.get("langgraph_node") or name
 
-                    elif msg.type in (
-                        aiohttp.WSMsgType.CLOSE,
-                        aiohttp.WSMsgType.CLOSING,
-                        aiohttp.WSMsgType.CLOSED,
-                    ):
-                        break
+                if event_type in ("on_tool_start", "on_tool_end"):
+                    phase = "start" if event_type == "on_tool_start" else "end"
+                    tool_data = event.get("data") or {}
+                    input_data = tool_data.get("input") or {}
+                    try:
+                        input_preview = json.dumps(input_data, ensure_ascii=False)
+                    except Exception:
+                        input_preview = str(input_data)
+                    await websocket.send_json(
+                        {
+                            "type": "tool",
+                            "phase": phase,
+                            "tool": name,
+                            "node": node,
+                            "input": input_preview,
+                        }
+                    )
+
+                # 当 LangGraph 调用浏览器 JS 执行工具时，转发执行请求到前端浏览器
+                if event_type == "on_tool_start" and name == "browser_eval_js":
+                    data = event.get("data") or {}
+                    input_data = data.get("input") or {}
+                    code = input_data.get("code") or ""
+
+                    await websocket.send_json(
+                        {
+                            "type": "js_eval_request",
+                            "tool": "browser_eval_js",
+                            "code": code,
+                        }
+                    )
+
+                if event_type == "on_chain_stream" and node == "assistant":
+                    pass
+
+                # 仅保留 on_chat_model_stream 事件，防止前端接收到 on_chain_stream 和 on_chain_end 发送的重复的消息
+                if event_type == "on_chat_model_stream" and node == "assistant":
+                    data = event.get("data") or {}
+                    chunk = data.get("chunk") or {}
+                    if isinstance(chunk, dict):
+                        content_piece = chunk.get("content") or ""
+                    else:
+                        content_piece = str(chunk)
+                    if isinstance(content_piece, str) and not content_piece.strip():
+                        content_piece = ""
+                    if content_piece:
+                        await websocket.send_json(
+                            {
+                                "type": "token",
+                                "node": node,
+                                "content": content_piece,
+                            }
+                        )
+
+                if event_type == "on_chain_end" and node == "assistant":
+                    pass
+
+            # 读取并记录 stderr 中的错误信息（如果有）
+            if proc.stderr is not None:
+                err_text = (await proc.stderr.read()).decode("utf-8", errors="ignore").strip()
+                if err_text:
+                    logger.error("LangGraph CLI stderr: %s", err_text)
+
+        finally:
+            try:
+                await proc.wait()
+            except Exception:
+                pass
 
         await websocket.close()
     except WebSocketDisconnect:

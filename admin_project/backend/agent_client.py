@@ -1,18 +1,21 @@
 import requests
 import json
+import os
+import sys
 from typing import Dict, Any
 try:
     from .config import AGENT_SERVICE_URL, CHAIN_INVOKE_ENDPOINT
 except ImportError:
     from config import AGENT_SERVICE_URL, CHAIN_INVOKE_ENDPOINT
 import asyncio
-import aiohttp
 
 class AgentService:
     def __init__(self):
         self.base_url = AGENT_SERVICE_URL
         self.chain_endpoint = CHAIN_INVOKE_ENDPOINT
         self.timeout = 30  # 30秒超时
+        # 项目根目录，用于从后端服务中定位 langgraph_project 包
+        self.project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 
     def _build_ws_url(self) -> str:
         """根据 HTTP 基础地址构造 WebSocket 地址。
@@ -34,114 +37,69 @@ class AgentService:
         return f"{scheme}{host}/graph/events"
 
     async def send_message(self, message: str) -> Dict[str, Any]:
-        """通过 WebSocket 长连接与 LangGraph 智能体交互。
+        """通过本地 Python 脚本调用 LangGraph 智能体。
 
-        - 使用 /graph/events WebSocket 端点获取完整事件流；
-        - 在控制台实时打印每个 node 节点的推理/思考内容；
-        - 聚合 on_chain_end 事件中的最终回复，保持与原接口兼容的返回结构。
+        重构后：不再通过 WebSocket 连接 LangGraph 服务，而是：
+        - 使用 subprocess 调用 `python -m langgraph_project.cli <message>`；
+        - 从脚本的 stdout 读取最终回复；
+        - 保持与原先相同的返回结构：{"status": "success"|"error", "response": str, "error": Optional[str]}。
         """
 
-        ws_url = self._build_ws_url()
-        payload = {"input": message}
+        if not message.strip():
+            return {
+                "status": "error",
+                "response": "消息内容不能为空",
+                "error": "empty_message",
+            }
 
-        print(f"建立 WebSocket 连接到: {ws_url}")
-        print(f"发送初始负载: {payload}")
-
-        final_answer: str | None = None
+        cmd = [
+            sys.executable,
+            "-m",
+            "langgraph_project.cli",
+            message,
+        ]
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.ws_connect(ws_url, timeout=self.timeout) as ws:
-                    await ws.send_json(payload)
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=self.project_root,
+            )
 
-                    async for msg in ws:
-                        if msg.type == aiohttp.WSMsgType.TEXT:
-                            try:
-                                event = json.loads(msg.data)
-                            except json.JSONDecodeError:
-                                print(f"无法解析事件 JSON: {msg.data}")
-                                continue
-
-                            event_type = event.get("event")
-                            name = event.get("name")
-                            metadata = event.get("metadata") or {}
-                            node = metadata.get("langgraph_node")
-
-                            # 基础事件日志
-                            if node:
-                                print(f"[LangGraph] node={node}, event={event_type}, name={name}")
-                            else:
-                                print(f"[LangGraph] event={event_type}, name={name}")
-
-                            # 打印思考内容：针对 LLM 流式输出的 chunk
-                            if event_type == "on_chat_model_stream":
-                                data = event.get("data") or {}
-                                chunk = data.get("chunk") or {}
-                                if isinstance(chunk, dict):
-                                    content_piece = chunk.get("content") or ""
-                                else:
-                                    content_piece = str(chunk)
-                                if content_piece:
-                                    print(f"[LangGraph][{node or name}] 思考片段: {content_piece}")
-
-                            # 提取最终回复：仅处理包含 messages 的最终 LangGraph on_chain_end 事件
-                            if event_type == "on_chain_end":
-                                data = event.get("data") or {}
-                                output = data.get("output")
-
-                                # 例如 tools_condition 的 on_chain_end 输出是字符串 "__end__"，这里需要跳过
-                                if isinstance(output, dict):
-                                    messages = output.get("messages") or []
-                                    if messages:
-                                        last_msg = messages[-1]
-                                        content = last_msg.get("content")
-
-                                        # content 可能是字符串或片段列表，这里做一次归并
-                                        if isinstance(content, list):
-                                            parts: list[str] = []
-                                            for part in content:
-                                                if isinstance(part, dict):
-                                                    text = part.get("text") or part.get("content")
-                                                    if isinstance(text, str):
-                                                        parts.append(text)
-                                                elif isinstance(part, str):
-                                                    parts.append(part)
-                                            content = "".join(parts)
-
-                                        if isinstance(content, str):
-                                            final_answer = content
-
-                        elif msg.type in (
-                            aiohttp.WSMsgType.CLOSE,
-                            aiohttp.WSMsgType.CLOSING,
-                            aiohttp.WSMsgType.CLOSED,
-                        ):
-                            break
-
-            if final_answer is not None:
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=self.timeout)
+            except asyncio.TimeoutError:
+                proc.kill()
                 return {
-                    "status": "success",
-                    "response": final_answer,
+                    "status": "error",
+                    "response": "智能体脚本执行超时",
+                    "error": "script_timeout",
+                }
+
+            if proc.returncode != 0:
+                error_text = stderr.decode("utf-8", errors="ignore").strip()
+                if not error_text:
+                    error_text = f"脚本返回非零退出码: {proc.returncode}"
+                return {
+                    "status": "error",
+                    "response": f"智能体脚本执行失败: {error_text}",
+                    "error": "script_error",
+                }
+
+            answer = stdout.decode("utf-8", errors="ignore").strip()
+            if not answer:
+                return {
+                    "status": "error",
+                    "response": "智能体脚本未返回任何内容",
+                    "error": "empty_output",
                 }
 
             return {
-                "status": "error",
-                "response": "智能体未返回最终答案",
-                "error": "missing_final_answer",
+                "status": "success",
+                "response": answer,
             }
 
-        except asyncio.TimeoutError:
-            return {
-                "status": "error",
-                "response": "智能体服务响应超时",
-                "error": "Request timeout",
-            }
-        except aiohttp.ClientError as e:
-            return {
-                "status": "error",
-                "response": f"智能体服务连接失败: {str(e)}",
-                "error": str(e),
-            }
         except Exception as e:  # noqa: BLE001
             return {
                 "status": "error",
