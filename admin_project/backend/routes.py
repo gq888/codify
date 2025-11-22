@@ -512,6 +512,7 @@ async def chat_stream(websocket: WebSocket):
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
+                stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=agent_service.project_root,
@@ -526,76 +527,128 @@ async def chat_stream(websocket: WebSocket):
         try:
             assert proc.stdout is not None
 
-            async for raw_line in proc.stdout:
-                line = raw_line.decode("utf-8", errors="ignore").strip()
-                if not line:
-                    continue
+            async def forward_cli_events() -> None:
+                async for raw_line in proc.stdout:
+                    line = raw_line.decode("utf-8", errors="ignore").strip()
+                    if not line:
+                        continue
 
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-
-                event_type = event.get("event")
-                name = event.get("name")
-                metadata = event.get("metadata") or {}
-                node = metadata.get("langgraph_node") or name
-
-                if event_type in ("on_tool_start", "on_tool_end"):
-                    phase = "start" if event_type == "on_tool_start" else "end"
-                    tool_data = event.get("data") or {}
-                    input_data = tool_data.get("input") or {}
                     try:
-                        input_preview = json.dumps(input_data, ensure_ascii=False)
-                    except Exception:
-                        input_preview = str(input_data)
-                    await websocket.send_json(
-                        {
-                            "type": "tool",
-                            "phase": phase,
-                            "tool": name,
-                            "node": node,
-                            "input": input_preview,
-                        }
-                    )
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
 
-                # 当 LangGraph 调用浏览器 JS 执行工具时，转发执行请求到前端浏览器
-                if event_type == "on_tool_start" and name == "browser_eval_js":
-                    data = event.get("data") or {}
-                    input_data = data.get("input") or {}
-                    code = input_data.get("code") or ""
+                    event_type = event.get("event")
+                    name = event.get("name")
+                    metadata = event.get("metadata") or {}
+                    node = metadata.get("langgraph_node") or name
 
-                    await websocket.send_json(
-                        {
-                            "type": "js_eval_request",
-                            "tool": "browser_eval_js",
-                            "code": code,
-                        }
-                    )
-
-                if event_type == "on_chain_stream" and node == "assistant":
-                    pass
-
-                # 仅保留 on_chat_model_stream 事件，防止前端接收到 on_chain_stream 和 on_chain_end 发送的重复的消息
-                if event_type == "on_chat_model_stream" and node == "assistant":
-                    data = event.get("data") or {}
-                    chunk = data.get("chunk") or {}
-                    if isinstance(chunk, dict):
-                        content_piece = chunk.get("content") or ""
-                    else:
-                        content_piece = str(chunk)
-                    if isinstance(content_piece, str) and not content_piece.strip():
-                        content_piece = ""
-                    if content_piece:
+                    if event_type in ("on_tool_start", "on_tool_end"):
+                        phase = "start" if event_type == "on_tool_start" else "end"
+                        tool_data = event.get("data") or {}
+                        input_data = tool_data.get("input") or {}
+                        try:
+                            input_preview = json.dumps(input_data, ensure_ascii=False)
+                        except Exception:
+                            input_preview = str(input_data)
                         await websocket.send_json(
                             {
-                                "type": "token",
+                                "type": "tool",
+                                "phase": phase,
+                                "tool": name,
                                 "node": node,
-                                "content": content_piece,
+                                "input": input_preview,
                             }
                         )
 
-                if event_type == "on_chain_end" and node == "assistant":
+                    # 当 LangGraph 调用浏览器 JS 执行工具时，转发执行请求到前端浏览器
+                    if event_type == "on_tool_start" and name == "browser_eval_js":
+                        data = event.get("data") or {}
+                        input_data = data.get("input") or {}
+                        code = input_data.get("code") or ""
+
+                        await websocket.send_json(
+                            {
+                                "type": "js_eval_request",
+                                "tool": "browser_eval_js",
+                                "code": code,
+                            }
+                        )
+
+                    # 仅保留 on_chat_model_stream 事件，避免前端接收到 on_chain_stream 和 on_chain_end 发送的重复的消息
+                    if event_type == "on_chat_model_stream" and node == "assistant":
+                        data = event.get("data") or {}
+                        chunk = data.get("chunk") or {}
+                        if isinstance(chunk, dict):
+                            content_piece = chunk.get("content") or ""
+                        else:
+                            content_piece = str(chunk)
+                        if isinstance(content_piece, str) and not content_piece.strip():
+                            content_piece = ""
+                        if content_piece:
+                            await websocket.send_json(
+                                {
+                                    "type": "token",
+                                    "node": node,
+                                    "content": content_piece,
+                                }
+                            )
+
+            async def forward_ws_messages() -> None:
+                """接收前端发来的 js_eval_result 并写入到子进程 stdin。"""
+
+                if proc.stdin is None:
+                    return
+
+                while True:
+                    try:
+                        incoming = await websocket.receive_json()
+                    except WebSocketDisconnect:
+                        break
+                    except Exception as exc:  # noqa: BLE001
+                        logger.error("Error receiving WebSocket message: %s", exc)
+                        break
+
+                    msg_type = incoming.get("type")
+                    if msg_type != "js_eval_result":
+                        continue
+
+                    try:
+                        line = json.dumps(incoming, ensure_ascii=False) + "\n"
+                        proc.stdin.write(line.encode("utf-8"))
+                        await proc.stdin.drain()
+                    except Exception as exc:  # noqa: BLE001
+                        logger.error("Failed to write js_eval_result to CLI stdin: %s", exc)
+                        break
+
+            cli_task = asyncio.create_task(forward_cli_events())
+            ws_task = asyncio.create_task(forward_ws_messages())
+
+            done, pending = await asyncio.wait(
+                {cli_task, ws_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+            # 任一方向结束后，清理另一个方向
+            if cli_task in done:
+                # 子进程结束，关闭 WebSocket
+                try:
+                    await websocket.close()
+                except Exception:
+                    pass
+
+            if ws_task in done and proc.returncode is None:
+                # 前端 WebSocket 先关闭，终止子进程
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+            for task in pending:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
                     pass
 
             # 读取并记录 stderr 中的错误信息（如果有）

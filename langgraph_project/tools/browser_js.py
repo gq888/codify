@@ -42,7 +42,7 @@ def browser_eval_js(code: str) -> BrowserEvalOutput:
 
     logger.info("BrowserEval tool invoked", extra={"code_preview": code[:200]})
 
-    use_stdin = os.getenv("BROWSER_EVAL_USE_STDIN") == "1"
+    use_stdin = 1 # os.getenv("BROWSER_EVAL_USE_STDIN") == "1"
 
     if not use_stdin:
         # 保持原有非阻塞行为，依赖外部系统通过事件流+WebSocket 完成实际执行。
