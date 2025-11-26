@@ -6,7 +6,6 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 
 import App from './App.vue'
 import router from './router'
-import { useAuthStore } from './store/auth'
 
 const app = createApp(App)
 
@@ -15,10 +14,15 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component)
 }
 
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
 app.use(router)
 app.use(ElementPlus)
 
 // 路由守卫已移至router/index.js中统一管理
 
 app.mount('#app')
+
+window._app = app
+window._pinia = pinia
+window._router = router

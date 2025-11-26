@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import api from '@/utils/api'
 import { useAuthStore } from '@/store/auth'
+import { stringify } from 'flatted'
 
 export const useChatStore = defineStore('chat', () => {
   const messages = ref([
@@ -88,6 +89,16 @@ export const useChatStore = defineStore('chat', () => {
                 if (typeof arg === 'string') return arg
                 try {
                   return JSON.stringify(arg)
+                  // return stringify(arg)
+                  // const seen = new WeakSet();
+                  // const json = JSON.stringify(arg, (_, val) => {
+                  //   if (typeof val === 'object' && val !== null) {
+                  //     if (seen.has(val)) return '[Circular]';
+                  //     seen.add(val);
+                  //   }
+                  //   return val;
+                  // });
+                  // return json;
                 } catch {
                   return String(arg)
                 }

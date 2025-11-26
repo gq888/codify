@@ -55,9 +55,7 @@ class SmartAgent:
         """创建所有工具"""
         tools = [
             self._create_calculator_tool(),
-            self._create_weather_tool(),
             self._create_time_tool(),
-            self._create_search_tool()
         ]
         return tools
     
@@ -86,51 +84,6 @@ class SmartAgent:
                 return f"计算错误：{str(e)}"
         
         return calculator
-    
-    def _create_weather_tool(self):
-        """创建天气查询工具 - 模拟天气信息"""
-        @tool
-        def weather_query(city: str) -> str:
-            """
-            获取指定城市的天气信息（模拟数据）
-            
-            Args:
-                city: 城市名称，如 "北京", "上海", "广州"
-                
-            Returns:
-                天气信息字符串
-            """
-            try:
-                # 模拟天气数据
-                weather_data = {
-                    "北京": {"temp": "25°C", "condition": "晴", "humidity": "45%"},
-                    "上海": {"temp": "28°C", "condition": "多云", "humidity": "65%"},
-                    "广州": {"temp": "32°C", "condition": "阴", "humidity": "80%"},
-                    "深圳": {"temp": "30°C", "condition": "晴", "humidity": "70%"},
-                    "杭州": {"temp": "26°C", "condition": "小雨", "humidity": "85%"}
-                }
-                
-                city = city.strip()
-                if city in weather_data:
-                    data = weather_data[city]
-                    return f"{city}天气：温度{data['temp']}，{data['condition']}，湿度{data['humidity']}"
-                else:
-                    # 对未知城市返回随机模拟数据
-                    import random
-                    temps = ["20°C", "25°C", "28°C", "30°C", "32°C"]
-                    conditions = ["晴", "多云", "阴", "小雨"]
-                    humidity = ["45%", "60%", "75%", "85%"]
-                    
-                    temp = random.choice(temps)
-                    condition = random.choice(conditions)
-                    hum = random.choice(humidity)
-                    
-                    return f"{city}天气：温度{temp}，{condition}，湿度{hum}（模拟数据）"
-                    
-            except Exception as e:
-                return f"获取天气信息失败：{str(e)}"
-        
-        return weather_query
     
     def _create_time_tool(self):
         """创建时间查询工具 - 获取当前时间信息"""
@@ -163,44 +116,6 @@ class SmartAgent:
                 return f"获取时间失败：{str(e)}"
         
         return current_time
-    
-    def _create_search_tool(self):
-        """创建搜索工具 - 模拟信息搜索"""
-        @tool
-        def search_info(query: str) -> str:
-            """
-            搜索相关信息（模拟搜索结果）
-            
-            Args:
-                query: 搜索关键词
-                
-            Returns:
-                搜索结果字符串
-            """
-            try:
-                query = query.strip().lower()
-                
-                # 模拟搜索数据库
-                search_db = {
-                    "python": "Python是一种高级编程语言，具有简单易学、功能强大的特点。广泛应用于Web开发、数据科学、人工智能等领域。",
-                    "langchain": "LangChain是一个用于构建大语言模型应用的框架，提供了链式调用、工具调用、记忆管理等功能。",
-                    "机器学习": "机器学习是人工智能的一个分支，通过算法让计算机从数据中学习规律，实现预测和决策。",
-                    "深度学习": "深度学习是机器学习的一个子领域，使用神经网络模拟人脑的学习过程，在图像识别、自然语言处理等领域有重大突破。",
-                    "人工智能": "人工智能是计算机科学的一个分支，致力于创造能够执行通常需要人类智能的任务的系统。"
-                }
-                
-                # 查找匹配的内容
-                for keyword, content in search_db.items():
-                    if keyword in query:
-                        return f"搜索结果：{content}"
-                
-                # 如果没有精确匹配，返回通用回答
-                return f"搜索'{query}'：根据相关资料，这是一个常见的问题，涉及多个方面的知识。建议进一步细化搜索关键词以获得更准确的信息。"
-                
-            except Exception as e:
-                return f"搜索失败：{str(e)}"
-        
-        return search_info
     
     def _initialize_agent(self):
         """初始化智能体 - 使用新的工具调用方式"""
