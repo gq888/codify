@@ -7,3 +7,4 @@ pydantic
 python-dotenv
 aiohttp
 python-multipart
+email_validator
