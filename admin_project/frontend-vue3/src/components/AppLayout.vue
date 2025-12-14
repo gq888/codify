@@ -21,6 +21,14 @@
           >
             用户管理
           </el-button>
+          <el-button 
+            type="primary" 
+            size="small" 
+            @click="$router.push('/iframe')"
+            :class="{ active: $route.path === '/iframe' }"
+          >
+            dify
+          </el-button>
         </nav>
       </div>
       <div class="header-right">

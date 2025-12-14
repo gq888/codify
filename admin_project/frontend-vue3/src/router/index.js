@@ -3,6 +3,7 @@ import Login from '@/views/Login.vue'
 import AppLayout from '@/components/AppLayout.vue'
 import Dashboard from '@/views/Dashboard.vue'
 import UserManagement from '@/views/UserManagement.vue'
+import IframePage from '@/views/IframePage.vue'
 
 const routes = [
   {
@@ -26,6 +27,12 @@ const routes = [
         path: '/users',
         name: 'UserManagement',
         component: UserManagement,
+        meta: { requiresAuth: true }
+      },
+      {
+        path: '/iframe',
+        name: 'IframePage',
+        component: IframePage,
         meta: { requiresAuth: true }
       }
     ]
