@@ -1,4 +1,5 @@
 import os
+import uuid
 import mysql.connector
 from mysql.connector import Error
 from contextlib import contextmanager
@@ -223,8 +224,10 @@ class DatabaseManager:
         
         # 创建新token
         token = secrets.token_urlsafe(32)
-        insert_query = "INSERT INTO api_tokens (app_id, token, name, status, created_at, updated_at) VALUES (%s, %s, %s, %s, NOW(), NOW())"
-        self.execute_dify_update(insert_query, (agent_id, token, "Auto-generated token", "active"))
+        new_id = str(uuid.uuid4())
+        fixed_tenant_id = "b099ac23-a4f4-4dce-93f3-4bf73ff9127d"
+        insert_query = "INSERT INTO api_tokens (id, app_id, type, token, tenant_id) VALUES (%s, %s, %s, %s, %s)"
+        self.execute_dify_update(insert_query, (new_id, agent_id, "app", token, fixed_tenant_id))
         
         return {"exists": False, "token": token}
 
