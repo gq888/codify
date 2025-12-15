@@ -467,6 +467,32 @@ async def chat_endpoint(chat_message: ChatMessage, current_user: dict = Depends(
         )
 
 
+@router.get("/agents")
+async def get_agents(current_user: dict = Depends(get_current_user)):
+    """获取所有智能体列表"""
+    try:
+        agents = db_manager.get_all_agents()
+        return agents
+    except Exception as e:
+        logger.error(f"获取智能体列表失败: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="获取智能体列表失败"
+        )
+
+@router.post("/agents/{agent_id}/check-token")
+async def check_and_create_agent_token(agent_id: str, current_user: dict = Depends(get_current_user)):
+    """检查并创建智能体的Token"""
+    try:
+        result = db_manager.check_and_create_token(agent_id)
+        return result
+    except Exception as e:
+        logger.error(f"检查/创建Token失败: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="操作失败"
+        )
+
 @router.websocket("/chat/ws")
 async def chat_stream(websocket: WebSocket):
     await websocket.accept()

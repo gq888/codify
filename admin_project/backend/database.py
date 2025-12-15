@@ -4,6 +4,7 @@ from mysql.connector import Error
 from contextlib import contextmanager
 from typing import Optional, Dict, Any
 import logging
+import secrets
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +19,13 @@ class DatabaseManager:
             'charset': 'utf8mb4',
             'autocommit': True
         }
+        
+        # dify数据库配置（共用相同的连接参数，只切换数据库名）
+        self.dify_config = self.connection_config.copy()
+        self.dify_config['database'] = 'dify'
+        
         self._test_connection()
+        self._test_dify_connection()
         self._create_tables()
     
     def _test_connection(self):
@@ -30,6 +37,17 @@ class DatabaseManager:
             connection.close()
         except Error as e:
             logger.error(f"数据库连接失败: {e}")
+            raise
+    
+    def _test_dify_connection(self):
+        """测试dify数据库连接"""
+        try:
+            connection = mysql.connector.connect(**self.dify_config)
+            if connection.is_connected():
+                logger.info("dify数据库连接成功")
+            connection.close()
+        except Error as e:
+            logger.error(f"dify数据库连接失败: {e}")
             raise
     
     def _create_tables(self):
@@ -119,6 +137,22 @@ class DatabaseManager:
             if connection and connection.is_connected():
                 connection.close()
     
+    @contextmanager
+    def get_dify_connection(self):
+        """获取dify数据库连接的上下文管理器"""
+        connection = None
+        try:
+            connection = mysql.connector.connect(**self.dify_config)
+            yield connection
+        except Error as e:
+            logger.error(f"dify数据库连接错误: {e}")
+            if connection:
+                connection.rollback()
+            raise
+        finally:
+            if connection and connection.is_connected():
+                connection.close()
+    
     def execute_query(self, query: str, params: Optional[tuple] = None) -> Optional[list]:
         """执行查询语句"""
         try:
@@ -145,6 +179,54 @@ class DatabaseManager:
         except Error as e:
             logger.error(f"更新执行失败: {e}")
             raise
+    
+    def execute_dify_query(self, query: str, params: Optional[tuple] = None) -> Optional[list]:
+        """执行dify数据库查询语句"""
+        try:
+            with self.get_dify_connection() as connection:
+                cursor = connection.cursor(dictionary=True)
+                cursor.execute(query, params)
+                result = cursor.fetchall()
+                cursor.close()
+                return result
+        except Error as e:
+            logger.error(f"dify查询执行失败: {e}")
+            raise
+    
+    def execute_dify_update(self, query: str, params: Optional[tuple] = None) -> int:
+        """执行dify数据库更新语句"""
+        try:
+            with self.get_dify_connection() as connection:
+                cursor = connection.cursor()
+                cursor.execute(query, params)
+                affected_rows = cursor.rowcount
+                connection.commit()
+                cursor.close()
+                return affected_rows
+        except Error as e:
+            logger.error(f"dify更新执行失败: {e}")
+            raise
+    
+    def get_all_agents(self) -> list:
+        """获取所有智能体数据"""
+        query = "SELECT id, name, description FROM apps"
+        return self.execute_dify_query(query)
+    
+    def check_and_create_token(self, agent_id: str) -> dict:
+        """检查并创建智能体的Token"""
+        # 检查是否存在token
+        query = "SELECT * FROM api_tokens WHERE app_id = %s"
+        tokens = self.execute_dify_query(query, (agent_id,))
+        
+        if tokens:
+            return {"exists": True, "token": tokens[0]["token"]}
+        
+        # 创建新token
+        token = secrets.token_urlsafe(32)
+        insert_query = "INSERT INTO api_tokens (app_id, token, name, status, created_at, updated_at) VALUES (%s, %s, %s, %s, NOW(), NOW())"
+        self.execute_dify_update(insert_query, (agent_id, token, "Auto-generated token", "active"))
+        
+        return {"exists": False, "token": token}
 
 # 创建全局数据库管理器实例
 db_manager = DatabaseManager()
