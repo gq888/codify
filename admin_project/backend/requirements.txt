@@ -10,3 +10,4 @@ python-multipart
 email_validator
 websockets
 wsproto
+uvicorn[standard]
